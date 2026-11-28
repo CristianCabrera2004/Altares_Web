@@ -171,6 +171,8 @@
   cursor: pointer; color: var(--text-secondary); transition: all 0.15s;
 }
 .icon-btn svg { width: 14px; height: 14px; }
+.icon-btn.historial { color: var(--accent-blue); }
+.icon-btn.historial:hover { border-color: currentColor; }
 .icon-btn.deactivate:hover { border-color: #f87171; color: #f87171; background: rgba(248,113,113,0.08); }
 
 /* ══════════════════════════════════════════════════════ */

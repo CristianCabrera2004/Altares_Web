@@ -13,6 +13,15 @@ export interface ReporteItem {
   total: number;
 }
 
+export type AgrupacionVentasProducto = 'dia' | 'mes' | 'anio';
+
+export interface PeriodoVentasProducto {
+  fecha: string;
+  unidades: number;
+  ventas: number;
+  total: number;
+}
+
 export interface FacturaResponse {
   id_factura: number;
   id_venta: number;
@@ -59,6 +68,17 @@ export interface FacturaCompra {
 })
 export class ReportesService {
   private readonly http = inject(HttpClient);
+
+  getHistorialProducto(id: number, agrupacion: AgrupacionVentasProducto, fecha: string): Observable<PeriodoVentasProducto[]> {
+    let params = new HttpParams().set('agrupacion', agrupacion);
+    if (fecha) {
+      params = params.set('fecha', fecha);
+    }
+    return this.http.get<PeriodoVentasProducto[]>(
+      `${environment.apiUrl}/inventario/productos/${id}/historial-ventas`,
+      { params },
+    );
+  }
   
   getVentas(startDate: string, endDate: string, categoria?: string, metodoPago?: string): Observable<ReporteItem[]> {
     let params = new HttpParams()

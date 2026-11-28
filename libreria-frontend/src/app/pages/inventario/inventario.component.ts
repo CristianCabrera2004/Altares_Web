@@ -14,6 +14,7 @@ import { FormBuilder, FormControl, Validators, ReactiveFormsModule } from '@angu
 import { Router } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { ScannerComponent } from '../../shared/components/scanner/scanner.component';
+import { HistorialVentasProductoComponent } from './historial-ventas-producto.component';
 
 interface Producto {
   id_producto: number;
@@ -54,7 +55,7 @@ interface ProductoResponse {
 
 @Component({
   selector: 'app-inventario',
-  imports: [ReactiveFormsModule, ScannerComponent],
+  imports: [ReactiveFormsModule, ScannerComponent, HistorialVentasProductoComponent],
   templateUrl: './inventario.component.html',
   styleUrl: './inventario.component.css',
   standalone: true
@@ -72,6 +73,7 @@ export class InventarioComponent implements OnInit {
 
   // ─── Estado general ───────────────────────────────────────────────────────
   readonly productos    = signal<Producto[]>([]);
+  readonly productoHistorial = signal<Producto | null>(null);
   readonly categorias   = signal<Categoria[]>([]);
   readonly proveedores  = signal<Proveedor[]>([]);
   readonly tiendas      = signal<Tienda[]>([]);

@@ -125,6 +125,7 @@ func main() {
 	mux.HandleFunc("/api/inventario/ingreso-multiple", middleware.RequireRole(db, "operador_caja")(handlers.IngresoMultipleHandler(db)))
 	mux.HandleFunc("/api/inventario/baja", middleware.RequireRole(db, "operador_caja")(handlers.BajaHandler(db)))
 	mux.HandleFunc("/api/inventario/movimientos", middleware.RequireRole(db, "operador_caja")(handlers.MovimientosHandler(db)))
+	mux.HandleFunc("GET /api/inventario/productos/{id}/historial-ventas", middleware.RequireRole(db, "operador_caja")(handlers.HistorialVentasProductoHandler(db)))
 	mux.HandleFunc("/api/inventario/transferencias/responder", middleware.RequireRole(db, "operador_caja")(handlers.ResponderTransferenciaHandler(db)))
 	mux.HandleFunc("/api/inventario/transferencias/confirmar-parcial", middleware.RequireRole(db, "operador_caja")(handlers.ConfirmarParcialTransferenciaHandler(db)))
 	mux.HandleFunc("/api/inventario/transferencias/recibir", middleware.RequireRole(db, "operador_caja")(handlers.RecibirTransferenciaHandler(db)))

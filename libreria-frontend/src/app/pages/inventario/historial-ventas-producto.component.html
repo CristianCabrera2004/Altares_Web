@@ -1,0 +1,105 @@
+<dialog #dialogo class="historial" aria-labelledby="historial-titulo" (close)="cerrado.emit()">
+  <header class="encabezado">
+    <div>
+      <h2 id="historial-titulo">Historial de ventas</h2>
+      <p class="producto">{{ producto().nombre }}</p>
+      <p class="alcance">Ventas completadas de tu sucursal</p>
+    </div>
+    <button type="button" class="cerrar" (click)="cerrar()" aria-label="Cerrar historial" autofocus>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" aria-hidden="true">
+        <path d="m6 6 12 12M18 6 6 18"/>
+      </svg>
+    </button>
+  </header>
+
+  <div class="filtros">
+    <div class="agrupaciones" role="group" aria-label="Agrupar ventas por">
+      @for (opcion of agrupaciones; track opcion.id) {
+        <button type="button" [attr.aria-pressed]="agrupacion() === opcion.id"
+                (click)="agrupacion.set(opcion.id)">{{ opcion.texto }}</button>
+      }
+    </div>
+    @if (agrupacion() === 'dia') {
+      <div class="campo">
+        <label for="historial-mes">Mes</label>
+        <select id="historial-mes" #mesInput (change)="mes.set(+mesInput.value)">
+          @for (nombre of meses; track nombre; let indice = $index) {
+            <option [value]="indice + 1" [selected]="mes() === indice + 1">{{ nombre }}</option>
+          }
+        </select>
+      </div>
+    }
+    @if (agrupacion() !== 'anio') {
+      <div class="campo">
+        <label for="historial-anio">Año</label>
+        <input id="historial-anio" #anioInput type="number" inputmode="numeric" min="1" max="9999" step="1" required
+               [value]="anio()" (change)="seleccionarAnio(anioInput)" (keydown.enter)="anioInput.blur()">
+      </div>
+    }
+  </div>
+
+  @switch (estado()) {
+    @case ('cargando') {
+      <p class="estado" role="status">Cargando el historial de ventas…</p>
+    }
+    @case ('error') {
+      <div class="estado">
+        <p role="alert">No se pudo cargar el historial de ventas.</p>
+        <button type="button" (click)="reintentar()">Reintentar</button>
+      </div>
+    }
+    @case ('listo') {
+      @let totales = resumen();
+      <dl class="resumen">
+        <div>
+          <dt>Unidades vendidas</dt>
+          <dd>{{ numero.format(totales.unidades) }}</dd>
+        </div>
+        <div>
+          <dt>Ventas realizadas</dt>
+          <dd>{{ numero.format(totales.ventas) }}</dd>
+        </div>
+        <div>
+          <dt>Total vendido</dt>
+          <dd>{{ moneda.format(totales.total / 100) }}</dd>
+        </div>
+      </dl>
+
+      @if (periodos().length) {
+        <section class="panel" aria-labelledby="historial-grafica">
+          <h3 id="historial-grafica">Unidades vendidas</h3>
+          <div class="grafica">
+            <canvas #grafica aria-hidden="true"></canvas>
+          </div>
+        </section>
+
+        <div class="panel tabla">
+          <table>
+            <caption>Detalle de ventas</caption>
+            <thead>
+              <tr>
+                <th scope="col">{{ agrupacion() === 'dia' ? 'Día' : agrupacion() === 'mes' ? 'Mes' : 'Año' }}</th>
+                <th scope="col">Unidades</th>
+                <th scope="col">Ventas</th>
+                <th scope="col">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (periodo of periodos(); track periodo.fecha) {
+                <tr>
+                  <th scope="row">{{ etiquetaPeriodo(periodo.fecha) }}</th>
+                  <td>{{ numero.format(periodo.unidades) }}</td>
+                  <td>{{ numero.format(periodo.ventas) }}</td>
+                  <td>{{ moneda.format(periodo.total / 100) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="estado" role="status">Este producto no registra ventas en el período seleccionado.</p>
+      }
+    }
+  }
+</dialog>
