@@ -14,6 +14,7 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"log"
 	"net/http"
@@ -27,6 +28,9 @@ import (
 	"github.com/joho/godotenv"
 )
 
+//go:embed database/migracion_estado_productos_sucursal.sql
+var migracionEstadoProductosSucursal string
+
 func main() {
 	// 1. Cargar variables de entorno desde .env
 	if err := godotenv.Load(); err != nil {
@@ -36,6 +40,10 @@ func main() {
 	// 2. Conectar al pool de PostgreSQL (optimizado para < 200ms — CA 46)
 	db := database.Connect()
 	defer db.Close()
+
+	if _, err := db.Exec(migracionEstadoProductosSucursal); err != nil {
+		log.Fatalf("No se pudo aplicar la migración del estado de productos por sucursal: %v", err)
+	}
 
 	// Migración automática para añadir metodo_pago si no existe
 	_, err := db.Exec(`ALTER TABLE operaciones.ventas ADD COLUMN IF NOT EXISTS metodo_pago VARCHAR(50) NOT NULL DEFAULT 'efectivo'`)

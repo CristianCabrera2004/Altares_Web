@@ -135,6 +135,7 @@ CREATE TABLE inventario.stock_tiendas (
     id_producto     INT NOT NULL REFERENCES inventario.productos(id_producto),
     stock_actual    INT NOT NULL DEFAULT 0,
     stock_alerta_min INT NOT NULL DEFAULT 5,
+    estado          VARCHAR(20) CHECK (estado IN ('activo', 'inactivo')),
     UNIQUE (id_tienda, id_producto)
 );
 

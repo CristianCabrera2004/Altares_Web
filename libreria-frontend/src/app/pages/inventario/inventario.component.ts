@@ -567,9 +567,9 @@ export class InventarioComponent implements OnInit {
     });
   }
 
-  // ─── Baja lógica (desactivar del catálogo) ───────────────────────────────
+  // ─── Desactivar en la sucursal ───────────────────────────────────────────
   darDeBaja(p: Producto): void {
-    this.confirmModalMessage.set(`¿Desactivar "${p.nombre}" del catálogo?\nEl producto quedará inactivo pero sus registros se conservan.`);
+    this.confirmModalMessage.set(`¿Desactivar "${p.nombre}" en esta sucursal?`);
     this.confirmAction = () => {
       this.errorMsg.set('');
       this.http.delete<{ mensaje: string }>(`${this.apiProductos}?id=${p.id_producto}`).subscribe({
