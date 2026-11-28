@@ -7,9 +7,9 @@
 //   GET    /api/productos?id=X     → Devuelve un producto específico con stock de la tienda
 //   POST   /api/productos          → Crea un producto (con transacción SQL)
 //   PUT    /api/productos?id=X     → Actualiza un producto (con transacción SQL)
-//   DELETE /api/productos?id=X     → Baja lógica: estado = 'inactivo' (con transacción SQL)
+//   DELETE /api/productos?id=X     → Desactiva el producto en la tienda actual
 //
-// El stock se obtiene de inventario.stock_tiendas filtrado por la tienda del usuario JWT.
+// El stock y el estado se consultan para la tienda correspondiente.
 // ─────────────────────────────────────────────────────────────────────────────
 package handlers
 
@@ -26,7 +26,7 @@ import (
 	"libreria-altares/utils"
 )
 
-// Producto mapea la tabla inventario.productos + stock de la tienda actual.
+// Producto mapea el catálogo compartido y los datos de la tienda consultada.
 // precio_venta se maneja en centavos (INT en la BD, igual que en el esquema).
 // tasa_iva proviene del JOIN con inventario.categorias (0 ó 15).
 type Producto struct {
@@ -38,7 +38,7 @@ type Producto struct {
 	StockActual     int      `json:"stock_actual"`
 	StockAlertaMin  int      `json:"stock_alerta_min"` // Stock mínimo alerta de tienda
 	PrecioVenta     int      `json:"precio_venta"`     // Int en centavos (HU-01 CA 2)
-	Estado          string   `json:"estado"`           // "activo", "inactivo"
+	Estado          string   `json:"estado"`           // Estado efectivo en la tienda
 	CodigosBarras   []string `json:"codigos_barras"`   // Lista de códigos (HU-01 CA 1)
 	TipoIva         string   `json:"tipo_iva"`         // "0%", "grabado", "sin_iva"
 }
@@ -69,7 +69,7 @@ func ProductHandler(db *sql.DB) http.HandlerFunc {
 
 // ─── GET ─────────────────────────────────────────────────────────────────────
 // getProducts lista todo el catálogo o un producto específico si se pasa ?id=X.
-// El stock viene de inventario.stock_tiendas filtrado por la tienda del JWT.
+// El estado de la tienda prevalece sobre el estado histórico del catálogo.
 func getProducts(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 	idStr := r.URL.Query().Get("id")
 	idTienda := GetTiendaIDFromCtxOrDb(db, r)
@@ -96,7 +96,7 @@ func getProducts(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 			SELECT p.id_producto, p.nombre, p.id_categoria, c.nombre, p.tipo_iva,
 			       CASE WHEN p.tipo_iva = 'grabado' THEN (SELECT valor::INT FROM configuracion.parametros WHERE clave='tasa_iva_grabado') ELSE 0 END as tasa_iva,
 			       COALESCE(st.stock_actual, 0), COALESCE(st.stock_alerta_min, 5),
-			       p.precio_venta, p.estado,
+			       p.precio_venta, COALESCE(st.estado, p.estado),
 			       COALESCE((SELECT array_agg(codigo) FROM inventario.codigos_barras WHERE id_producto = p.id_producto), '{}')
 			FROM inventario.productos p
 			JOIN inventario.categorias c ON p.id_categoria = c.id_categoria
@@ -131,7 +131,7 @@ func getProducts(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 		SELECT p.id_producto, p.nombre, p.id_categoria, c.nombre, p.tipo_iva,
 		       CASE WHEN p.tipo_iva = 'grabado' THEN (SELECT valor::INT FROM configuracion.parametros WHERE clave='tasa_iva_grabado') ELSE 0 END as tasa_iva,
 		       COALESCE(st.stock_actual, 0), COALESCE(st.stock_alerta_min, 5),
-		       p.precio_venta, p.estado,
+		       p.precio_venta, COALESCE(st.estado, p.estado),
 		       COALESCE((
 		         SELECT array_agg(codigo) 
 		         FROM inventario.codigos_barras 
@@ -140,18 +140,14 @@ func getProducts(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 		FROM inventario.productos p
 		JOIN inventario.categorias c ON p.id_categoria = c.id_categoria
 		LEFT JOIN inventario.stock_tiendas st ON p.id_producto = st.id_producto AND st.id_tienda = $1
-		WHERE 1=1`
-
-	if estadoParam != "todos" {
-		query += fmt.Sprintf(` AND p.estado = '%s'`, estadoParam)
-	}
+		WHERE ($2 = 'todos' OR COALESCE(st.estado, p.estado) = $2)`
 
 	if stockBajoFilter {
 		query += ` AND COALESCE(st.stock_actual, 0) <= COALESCE(st.stock_alerta_min, 5)`
 	}
 	query += ` ORDER BY p.nombre ASC`
 
-	rows, err := db.Query(query, idTienda)
+	rows, err := db.Query(query, idTienda, estadoParam)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]string{"error": "Error interno al listar el catálogo de productos."})
@@ -229,7 +225,7 @@ func createProduct(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 			err = tx.QueryRow(`
 				SELECT p.id_producto, p.nombre, p.id_categoria,
 				       COALESCE(st.stock_actual, 0), COALESCE(st.stock_alerta_min, 5),
-				       p.precio_venta, p.estado
+				       p.precio_venta, COALESCE(st.estado, p.estado)
 				FROM inventario.productos p
 				LEFT JOIN inventario.stock_tiendas st ON p.id_producto = st.id_producto AND st.id_tienda = $2
 				WHERE p.id_producto = $1`,
@@ -361,7 +357,7 @@ func createProduct(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 
 // ─── GET /api/productos/buscar ────────────────────────────────────────────────
 // BuscarProductoHandler busca un producto por su código de barras.
-// Devuelve stock de la tienda del usuario JWT.
+// Devuelve el stock y el estado de la tienda del usuario.
 func BuscarProductoHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -384,7 +380,7 @@ func BuscarProductoHandler(db *sql.DB) http.HandlerFunc {
 			SELECT p.id_producto, p.nombre, p.id_categoria, c.nombre, p.tipo_iva,
 			       CASE WHEN p.tipo_iva = 'grabado' THEN (SELECT valor::INT FROM configuracion.parametros WHERE clave='tasa_iva_grabado') ELSE 0 END as tasa_iva,
 			       COALESCE(st.stock_actual, 0), COALESCE(st.stock_alerta_min, 5),
-			       p.precio_venta, p.estado,
+			       p.precio_venta, COALESCE(st.estado, p.estado),
 			       COALESCE((SELECT array_agg(cb_sub.codigo) FROM inventario.codigos_barras cb_sub WHERE cb_sub.id_producto = p.id_producto), '{}')
 			FROM inventario.codigos_barras cb
 			JOIN inventario.productos p ON cb.id_producto = p.id_producto
@@ -410,7 +406,7 @@ func BuscarProductoHandler(db *sql.DB) http.HandlerFunc {
 
 // ─── PUT ─────────────────────────────────────────────────────────────────────
 // updateProduct actualiza todos los campos de un producto en transacción (CA 45).
-// Actualiza el catálogo global y el stock de la tienda del usuario.
+// Actualiza el catálogo compartido y el stock y estado de la tienda del usuario.
 func updateProduct(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 	idStr := r.URL.Query().Get("id")
 	if idStr == "" {
@@ -442,8 +438,14 @@ func updateProduct(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if p.Estado == "" {
+	switch p.Estado {
+	case "":
 		p.Estado = "activo"
+	case "activo", "inactivo":
+	default:
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": "El estado debe ser activo o inactivo."})
+		return
 	}
 
 	// Recuperar el precio actual para auditoría (HU-08 CA 37)
@@ -468,12 +470,12 @@ func updateProduct(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 		p.TipoIva = "0%"
 	}
 
-	// Actualizar catálogo global (nombre, categoría, precio, estado, tipo_iva)
+	// Actualizar datos compartidos del catálogo
 	result, err := tx.Exec(`
 		UPDATE inventario.productos
-		SET nombre = $1, id_categoria = $2, precio_venta = $3, estado = $4, tipo_iva = $5
-		WHERE id_producto = $6`,
-		p.Nombre, p.IdCategoria, p.PrecioVenta, p.Estado, p.TipoIva, id,
+		SET nombre = $1, id_categoria = $2, precio_venta = $3, tipo_iva = $4
+		WHERE id_producto = $5`,
+		p.Nombre, p.IdCategoria, p.PrecioVenta, p.TipoIva, id,
 	)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -488,16 +490,17 @@ func updateProduct(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Actualizar stock de la tienda (UPSERT)
+	// Guardar el stock y el estado de la tienda
 	_, err = tx.Exec(`
-		INSERT INTO inventario.stock_tiendas (id_tienda, id_producto, stock_actual, stock_alerta_min)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO inventario.stock_tiendas (id_tienda, id_producto, stock_actual, stock_alerta_min, estado)
+		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (id_tienda, id_producto)
-		DO UPDATE SET stock_actual = $3, stock_alerta_min = $4`,
-		idTienda, id, p.StockActual, p.StockAlertaMin)
+		DO UPDATE SET stock_actual = EXCLUDED.stock_actual, stock_alerta_min = EXCLUDED.stock_alerta_min,
+		              estado = EXCLUDED.estado`,
+		idTienda, id, p.StockActual, p.StockAlertaMin, p.Estado)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"error": "Error al actualizar el stock de la tienda."})
+		json.NewEncoder(w).Encode(map[string]string{"error": "Error al actualizar los datos del producto en la sucursal."})
 		return
 	}
 
@@ -565,8 +568,7 @@ func updateProduct(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 }
 
 // ─── DELETE ──────────────────────────────────────────────────────────────────
-// deleteProduct realiza una baja LÓGICA (estado = 'inactivo') para preservar
-// la integridad referencial con ventas e ingresos históricos (CA 45).
+// deleteProduct desactiva el producto en la tienda y conserva su stock e historial.
 func deleteProduct(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 	idStr := r.URL.Query().Get("id")
 	if idStr == "" {
@@ -581,19 +583,15 @@ func deleteProduct(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// ── TRANSACCIÓN SQL: BEGIN / COMMIT / ROLLBACK (CA 45) ───────────────────
-	// Usamos baja lógica (estado = 'inactivo') para no romper referencias en
-	// ventas, ingresos o movimientos históricos ya registrados.
-	tx, err := db.Begin() // BEGIN
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"error": "No se pudo iniciar la transacción."})
-		return
-	}
-	defer tx.Rollback()
-
-	result, err := tx.Exec(
-		`UPDATE inventario.productos SET estado = 'inactivo' WHERE id_producto = $1`, id,
+	idTienda := GetTiendaIDFromCtxOrDb(db, r)
+	result, err := db.ExecContext(r.Context(), `
+		INSERT INTO inventario.stock_tiendas (id_tienda, id_producto, estado)
+		SELECT $1, p.id_producto, 'inactivo'
+		FROM inventario.productos p
+		WHERE p.id_producto = $2
+		ON CONFLICT (id_tienda, id_producto)
+		DO UPDATE SET estado = EXCLUDED.estado`,
+		idTienda, id,
 	)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -608,14 +606,8 @@ func deleteProduct(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := tx.Commit(); err != nil { // COMMIT
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"error": "Error al confirmar la baja lógica."})
-		return
-	}
-
 	json.NewEncoder(w).Encode(map[string]string{
-		"mensaje": "Producto dado de baja exitosamente (estado: inactivo). Los registros históricos se conservan.",
+		"mensaje": "Producto desactivado en esta sucursal.",
 	})
 }
 
