@@ -4,9 +4,18 @@ import (
 	"database/sql"
 	"net/http"
 	"strconv"
+	"time"
 
 	"libreria-altares/middleware"
 )
+
+var zonaEcuador = func() *time.Location {
+	loc, err := time.LoadLocation("America/Guayaquil")
+	if err != nil {
+		return time.FixedZone("ECT", -5*3600)
+	}
+	return loc
+}()
 
 // GetTiendaIDFromCtxOrDb obtiene el id_tienda del usuario consultando en tiempo real la base de datos
 // para evitar desincronizaciones debidas a tokens JWT con datos obsoletos tras reasignaciones de sucursal.

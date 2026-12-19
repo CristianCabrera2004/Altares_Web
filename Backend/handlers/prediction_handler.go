@@ -126,7 +126,7 @@ func runPredictionAlgorithm(db *sql.DB, diasProyeccion float64, idTienda int) (P
 			p.nombre,
 			p.id_categoria,
 			c.nombre as nombre_categoria,
-			DATE(m.fecha_movimiento) as fecha,
+			DATE(m.fecha_movimiento AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil') as fecha,
 			SUM(
 				CASE WHEN m.tipo_movimiento = 'VENTA' THEN ABS(m.cantidad)
 				     WHEN m.tipo_movimiento = 'DEVOLUCION' THEN -ABS(m.cantidad)
@@ -136,7 +136,7 @@ func runPredictionAlgorithm(db *sql.DB, diasProyeccion float64, idTienda int) (P
 		JOIN inventario.productos p ON m.id_producto = p.id_producto
 		JOIN inventario.categorias c ON p.id_categoria = c.id_categoria
 		WHERE m.tipo_movimiento IN ('VENTA', 'DEVOLUCION') AND m.id_tienda = $1
-		GROUP BY m.id_producto, p.nombre, p.id_categoria, c.nombre, DATE(m.fecha_movimiento)
+		GROUP BY m.id_producto, p.nombre, p.id_categoria, c.nombre, DATE(m.fecha_movimiento AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil')
 		ORDER BY m.id_producto, fecha ASC
 	`
 
@@ -156,8 +156,9 @@ func runPredictionAlgorithm(db *sql.DB, diasProyeccion float64, idTienda int) (P
 	productMeta := make(map[int]ProdMeta)
 	fechasConVentas := make(map[string]struct{})
 
-	ahora := time.Now()
-	hoyNormalizado := time.Date(ahora.Year(), ahora.Month(), ahora.Day(), 0, 0, 0, 0, ahora.Location())
+	ahora := time.Now().In(zonaEcuador)
+	// Las fechas SQL son días de calendario sin hora; compararlas en UTC evita desfases de cinco horas.
+	hoyNormalizado := time.Date(ahora.Year(), ahora.Month(), ahora.Day(), 0, 0, 0, 0, time.UTC)
 	fechaInicio := hoyNormalizado.AddDate(0, 0, -729) // Hoy incluido = 730 días en total
 
 	for rows.Next() {

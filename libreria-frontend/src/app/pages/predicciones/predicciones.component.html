@@ -81,7 +81,7 @@
         </div>
         <div class="kpi-data">
           <span class="kpi-value value-orange">{{ listaCompras().length }}</span>
-          <span class="kpi-label">Artículos por Abastecer</span>
+          <span class="kpi-label">Artículos por Abastecer (filtrados)</span>
         </div>
       </div>
 
@@ -97,6 +97,7 @@
         </div>
       </div>
     </div>
+  }
 
     <!-- Filters and Searches -->
     <div class="filters-row">
@@ -109,12 +110,16 @@
       </div>
 
       <div class="select-filters">
-        <select class="filter-select" [ngModel]="categoriaSeleccionada()" (ngModelChange)="categoriaSeleccionada.set($event)">
-          <option value="">Todas las categorías</option>
-          @for (cat of categorias(); track cat) {
-            <option [value]="cat">{{ cat }}</option>
+        <select class="filter-select" aria-label="Categoría" [ngModel]="categoriaSeleccionada()"
+                (ngModelChange)="categoriaSeleccionada.set($event)">
+          <option [ngValue]="null">Todas las categorías</option>
+          @for (cat of categorias(); track cat.id_categoria) {
+            <option [ngValue]="cat.id_categoria">{{ cat.nombre }}</option>
           }
         </select>
+        @if (errorCategorias()) {
+          <p class="categorias-aviso">No se pudo cargar el catálogo completo.</p>
+        }
 
         <select class="filter-select" [ngModel]="stockFiltro()" (ngModelChange)="stockFiltro.set($event)">
           <option value="todos">Todos los niveles de stock</option>
@@ -131,6 +136,7 @@
       </label>
     </div>
 
+  @if (!advertencia()) {
     <!-- Data Table -->
     <div class="table-container">
       @if (loading()) {

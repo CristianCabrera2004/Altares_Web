@@ -8,13 +8,14 @@
 // CA 4: Al guardar → POST /api/ventas/cuaderno → transacción atómica en BD.
 // CA 5: Modal de verificación con arqueo de caja antes de confirmar.
 // ─────────────────────────────────────────────────────────────────────────────
-import { Component, inject, signal, computed, OnInit } from '@angular/core';
+import { Component, ElementRef, inject, signal, computed, OnInit, viewChild } from '@angular/core';
 import { CuadernoService, ProductoCatalogo, RespuestaCuaderno } from '../../core/services/cuaderno.service';
 import { AuthService } from '../../core/services/auth.service';
 import { environment } from '../../../environments/environment';
 import { PdfService } from '../../core/services/pdf.service';
 import { jsPDF } from 'jspdf';
 import { ScannerComponent } from '../../shared/components/scanner/scanner.component';
+import { ZONA_HORARIA_ECUADOR } from '../../core/utils/fecha-ecuador';
 
 // Una línea del cuaderno en el estado local del frontend
 interface ItemCuaderno {
@@ -49,6 +50,15 @@ export class CuadernoComponent implements OnInit {
 
   // ── Ítems del cuaderno (CA 2) ────────────────────────────────────────────
   readonly items = signal<ItemCuaderno[]>([]);
+  private readonly dialogoCantidad = viewChild.required<ElementRef<HTMLDialogElement>>('dialogoCantidad');
+  readonly productoDuplicado = signal<ItemCuaderno | null>(null);
+  readonly cantidadEditada = signal<number | null>(null);
+  readonly cantidadEdicionValida = computed(() => {
+    const item = this.productoDuplicado();
+    const cantidad = this.cantidadEditada();
+    return item !== null && cantidad !== null && Number.isInteger(cantidad)
+      && cantidad >= 0 && cantidad <= item.producto.stock_actual;
+  });
 
   // ── Modales ──────────────────────────────────────────────────────────────
   readonly modalVisible = signal(false);
@@ -86,7 +96,7 @@ export class CuadernoComponent implements OnInit {
 
   // ── Fecha para el encabezado ─────────────────────────────────────────────
   readonly fechaHoy = new Date().toLocaleDateString('es-EC', {
-    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: ZONA_HORARIA_ECUADOR
   });
 
   // ── Modal de Confirmación ────────────────────────────────────────────────
@@ -245,21 +255,42 @@ export class CuadernoComponent implements OnInit {
 
   // ── Gestión de ítems (CA 2) ──────────────────────────────────────────────
 
-  /** Agrega un producto al cuaderno o incrementa su cantidad si ya existe. */
+  /** Agrega un producto nuevo o permite editar la cantidad de uno ya registrado. */
   agregarItem(producto: ProductoCatalogo): void {
-    const yaExiste = this.items().some(i => i.producto.id_producto === producto.id_producto);
-    if (yaExiste) {
-      this.items.update(items =>
-        items.map(i =>
-          i.producto.id_producto === producto.id_producto
-            ? { ...i, cantidad: Math.min(i.cantidad + 1, i.producto.stock_actual) }
-            : i
-        )
-      );
+    const existente = this.items().find(i => i.producto.id_producto === producto.id_producto);
+    if (existente) {
+      this.productoDuplicado.set(existente);
+      this.cantidadEditada.set(existente.cantidad);
+      const dialogo = this.dialogoCantidad().nativeElement;
+      if (!dialogo.open) dialogo.showModal();
     } else {
       this.items.update(items => [...items, { producto, cantidad: 1 }]);
     }
     this.termino.set('');
+  }
+
+  ajustarCantidadEditada(paso: number): void {
+    const item = this.productoDuplicado();
+    if (!item) return;
+    const cantidad = Math.floor(this.cantidadEditada() ?? item.cantidad);
+    this.cantidadEditada.set(Math.max(0, Math.min(item.producto.stock_actual, cantidad + paso)));
+  }
+
+  guardarCantidadEditada(): void {
+    const item = this.productoDuplicado();
+    const cantidad = this.cantidadEditada();
+    if (!item || cantidad === null || !this.cantidadEdicionValida()) return;
+    this.setCantidad(item.producto.id_producto, cantidad);
+    this.cerrarEditorCantidad();
+  }
+
+  cerrarEditorCantidad(): void {
+    this.dialogoCantidad().nativeElement.close();
+  }
+
+  limpiarEditorCantidad(): void {
+    this.productoDuplicado.set(null);
+    this.cantidadEditada.set(null);
   }
 
   /**
@@ -433,6 +464,7 @@ export class CuadernoComponent implements OnInit {
   }
 
   onScanSuccess(decodedText: string) {
+    this.cerrarScanner();
     const rawText = decodedText.trim();
     const textLower = rawText.toLowerCase();
     const found = this.catalogo().find(p => 

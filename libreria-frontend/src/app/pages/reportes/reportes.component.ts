@@ -1,10 +1,12 @@
-import { Component, inject, signal, OnInit, computed } from '@angular/core';
+import { Component, inject, signal, OnInit, OnDestroy, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ReportesService, ReporteItem, FacturaResponse, FacturaCompra } from '../../core/services/reportes.service';
 import { PdfService, ItemRecibo } from '../../core/services/pdf.service';
+import { esFechaCalendario, fechaEcuador, ZONA_HORARIA_ECUADOR } from '../../core/utils/fecha-ecuador';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { Subscription } from 'rxjs';
 
 @Component({
   selector: 'app-reportes',
@@ -13,9 +15,12 @@ import autoTable from 'jspdf-autotable';
   templateUrl: './reportes.component.html',
   styleUrl: './reportes.component.css'
 })
-export class ReportesComponent implements OnInit {
+export class ReportesComponent implements OnInit, OnDestroy {
   private readonly reportesService = inject(ReportesService);
   private readonly pdfService = inject(PdfService);
+  private solicitudListado?: Subscription;
+  private solicitudTotales?: Subscription;
+  private temporizadorFecha?: ReturnType<typeof setTimeout>;
 
   readonly tab = signal<'ventas' | 'facturas' | 'compras'>('facturas');
 
@@ -36,8 +41,9 @@ export class ReportesComponent implements OnInit {
   readonly mensajeExito = signal('');
   readonly loadingGlobalPdf = signal(false);
 
-  readonly fechaFiltroFacturas = signal<string>(new Date().toISOString().split('T')[0]);
-  readonly fechaFiltroCompras = signal<string>(new Date().toISOString().split('T')[0]);
+  readonly fechaFiltroFacturas = signal<string>(fechaEcuador());
+  readonly fechaFiltroCompras = signal<string>(fechaEcuador());
+  readonly fechaFacturaValida = computed(() => esFechaCalendario(this.fechaFiltroFacturas()));
   metodoPagoFiltro = signal<string>('todos');
   readonly totalesDelDia = signal({ general: 0, efectivo: 0, transferencia: 0 });
 
@@ -59,24 +65,66 @@ export class ReportesComponent implements OnInit {
 
   ngOnInit(): void {
     const hoy = new Date();
-    const hace30 = new Date();
-    hace30.setDate(hoy.getDate() - 30);
+    const hace30 = new Date(hoy);
+    hace30.setUTCDate(hace30.getUTCDate() - 30);
+
+    this.endDate.set(fechaEcuador(hoy));
+    this.startDate.set(fechaEcuador(hace30));
     
-    this.endDate.set(hoy.toISOString().split('T')[0]);
-    this.startDate.set(hace30.toISOString().split('T')[0]);
-    
-    this.generarReporte();
     this.cargarFacturas();
     this.cargarTotales();
   }
 
+  ngOnDestroy(): void {
+    this.cancelarRecargaFecha();
+    this.solicitudListado?.unsubscribe();
+    this.solicitudTotales?.unsubscribe();
+  }
+
+  cambiarFecha(campo: 'inicio' | 'fin' | 'facturas' | 'compras', valor: string): void {
+    const fecha = {
+      inicio: this.startDate,
+      fin: this.endDate,
+      facturas: this.fechaFiltroFacturas,
+      compras: this.fechaFiltroCompras
+    }[campo];
+    if (fecha() === valor) return;
+    fecha.set(valor);
+
+    this.cancelarRecargaFecha();
+    this.solicitudListado?.unsubscribe();
+    this.solicitudTotales?.unsubscribe();
+    this.loading.set(true);
+    this.errorMsg.set('');
+    this.mensajeExito.set('');
+    if (this.tab() === 'ventas') this.items.set([]);
+    if (this.tab() === 'facturas') this.totalesDelDia.set({ general: 0, efectivo: 0, transferencia: 0 });
+
+    // El navegador puede emitir un evento por cada segmento de la fecha al escribirla.
+    this.temporizadorFecha = setTimeout(() => this.consultarTabActual(), 350);
+  }
+
+  private cancelarRecargaFecha(): void {
+    if (this.temporizadorFecha !== undefined) {
+      clearTimeout(this.temporizadorFecha);
+      this.temporizadorFecha = undefined;
+    }
+  }
+
   generarReporte(): void {
-    if (!this.startDate() || !this.endDate()) return;
+    this.cancelarRecargaFecha();
+    this.solicitudListado?.unsubscribe();
+    this.items.set([]);
+    if (!esFechaCalendario(this.startDate()) || !esFechaCalendario(this.endDate()) || this.startDate() > this.endDate()) {
+      this.loading.set(false);
+      this.errorMsg.set('Selecciona un rango de fechas válido.');
+      return;
+    }
     
     this.loading.set(true);
     this.errorMsg.set('');
     
-    this.reportesService.getVentas(
+    this.solicitudListado = this.reportesService.getVentas(
       this.startDate(),
       this.endDate(),
       this.categoria(),
@@ -94,19 +142,37 @@ export class ReportesComponent implements OnInit {
   }
 
   setTab(newTab: 'ventas' | 'facturas' | 'compras') {
+    this.solicitudTotales?.unsubscribe();
     this.tab.set(newTab);
-    if (newTab === 'facturas' && this.facturas().length === 0) {
+    this.mensajeExito.set('');
+    this.consultarTabActual();
+  }
+
+  consultarTabActual(): void {
+    this.cancelarRecargaFecha();
+    if (this.tab() === 'facturas') {
       this.cargarFacturas();
-    }
-    if (newTab === 'compras' && this.compras().length === 0) {
+      this.cargarTotales();
+    } else if (this.tab() === 'compras') {
       this.cargarCompras();
+    } else {
+      this.generarReporte();
     }
   }
 
   cargarFacturas(): void {
+    this.cancelarRecargaFecha();
+    this.solicitudListado?.unsubscribe();
+    this.facturas.set([]);
+    this.mensajeExito.set('');
+    if (!this.fechaFacturaValida()) {
+      this.loading.set(false);
+      this.errorMsg.set('Selecciona una fecha para consultar los recibos.');
+      return;
+    }
     this.loading.set(true);
     this.errorMsg.set('');
-    this.reportesService.getFacturas(this.fechaFiltroFacturas()).subscribe({
+    this.solicitudListado = this.reportesService.getFacturas(this.fechaFiltroFacturas()).subscribe({
       next: (data) => {
         this.facturas.set(data || []);
         this.loading.set(false);
@@ -119,7 +185,10 @@ export class ReportesComponent implements OnInit {
   }
 
   cargarTotales(): void {
-    this.reportesService.getFacturaDiaria(this.fechaFiltroFacturas(), 'todos').subscribe({
+    this.solicitudTotales?.unsubscribe();
+    this.totalesDelDia.set({ general: 0, efectivo: 0, transferencia: 0 });
+    if (!this.fechaFacturaValida()) return;
+    this.solicitudTotales = this.reportesService.getFacturaDiaria(this.fechaFiltroFacturas(), 'todos').subscribe({
       next: (data) => {
         this.totalesDelDia.set({
           general: data.total || 0,
@@ -134,10 +203,18 @@ export class ReportesComponent implements OnInit {
   }
 
   cargarCompras(): void {
+    this.cancelarRecargaFecha();
+    this.solicitudListado?.unsubscribe();
+    this.compras.set([]);
+    this.compraDetalle.set(null);
+    if (!esFechaCalendario(this.fechaFiltroCompras())) {
+      this.loading.set(false);
+      this.errorMsg.set('Selecciona una fecha para consultar las compras.');
+      return;
+    }
     this.loading.set(true);
     this.errorMsg.set('');
-    this.compraDetalle.set(null);
-    this.reportesService.getCompras(this.fechaFiltroCompras()).subscribe({
+    this.solicitudListado = this.reportesService.getCompras(this.fechaFiltroCompras()).subscribe({
       next: (data) => {
         this.compras.set(data || []);
         this.loading.set(false);
@@ -150,9 +227,10 @@ export class ReportesComponent implements OnInit {
   }
 
   verDetalleCompra(c: FacturaCompra): void {
+    this.solicitudListado?.unsubscribe();
     this.loading.set(true);
     this.errorMsg.set('');
-    this.reportesService.getCompraById(c.id_factura).subscribe({
+    this.solicitudListado = this.reportesService.getCompraById(c.id_factura).subscribe({
       next: (data) => {
         this.compraDetalle.set(data);
         this.loading.set(false);
@@ -249,6 +327,7 @@ export class ReportesComponent implements OnInit {
   }
 
   descargarFacturaGlobal(): void {
+    if (!this.fechaFacturaValida()) return;
     this.loadingGlobalPdf.set(true);
     this.errorMsg.set('');
     
@@ -271,7 +350,7 @@ export class ReportesComponent implements OnInit {
         }));
         
         const doc = this.pdfService.generarPdfReciboGlobal(
-          data.fecha_emision || fechaFiltro,
+          fechaFiltro,
           mappedItems,
           data.total_efectivo || 0,
           data.total_transferencia || 0
@@ -323,7 +402,7 @@ export class ReportesComponent implements OnInit {
       format: 'a4'
     });
 
-    const fechaHoy = new Date().toLocaleString('es-EC');
+    const fechaHoy = new Date().toLocaleString('es-EC', { timeZone: ZONA_HORARIA_ECUADOR });
 
     // Encabezado de la librería
     doc.setFontSize(16);

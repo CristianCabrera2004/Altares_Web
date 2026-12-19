@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { ZONA_HORARIA_ECUADOR } from '../utils/fecha-ecuador';
 
 export interface ItemRecibo {
   cantidad: number;
@@ -16,6 +17,19 @@ export interface ItemRecibo {
   providedIn: 'root'
 })
 export class PdfService {
+
+  private fechaRecibo(fecha: string | null): string {
+    if (!fecha) return new Date().toLocaleString('es-EC', { timeZone: ZONA_HORARIA_ECUADOR });
+    if (/^\d{4}-\d{2}-\d{2}$/.test(fecha)) {
+      const [anio, mes, dia] = fecha.split('-');
+      return `${dia}/${mes}/${anio}`;
+    }
+    // La API devuelve la hora de Ecuador sin zona horaria en este formato.
+    const instante = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(fecha)
+      ? new Date(fecha.replace(' ', 'T') + '-05:00')
+      : new Date(fecha);
+    return instante.toLocaleString('es-EC', { timeZone: ZONA_HORARIA_ECUADOR });
+  }
 
   /** Total de una línea incluyendo el IVA correspondiente. (El precio de venta ya incluye IVA) */
   private totalLinea(item: ItemRecibo): number {
@@ -49,7 +63,7 @@ export class PdfService {
 
     const numRecibo = idVenta.toString().padStart(6, '0');
     // Si no viene fecha, usamos la actual
-    const fecha = fechaEmision ? new Date(fechaEmision).toLocaleString('es-EC') : new Date().toLocaleString('es-EC');
+    const fecha = this.fechaRecibo(fechaEmision);
 
     // Header - Nuevo Formato "Recibo"
     doc.setFontSize(14);
@@ -158,7 +172,7 @@ export class PdfService {
       format: 'a5'
     });
 
-    const fecha = fechaEmision ? new Date(fechaEmision).toLocaleString('es-EC') : new Date().toLocaleString('es-EC');
+    const fecha = this.fechaRecibo(fechaEmision);
 
     doc.setFontSize(14);
     doc.setFont('helvetica', 'bold');

@@ -2,8 +2,9 @@
 import { Component, inject, signal, computed, OnInit, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { PredictionService, Prediccion } from '../../core/services/prediction.service';
+import { PredictionService, Prediccion, CategoriaPrediccion } from '../../core/services/prediction.service';
 import { AuthService } from '../../core/services/auth.service';
+import { fechaEcuador, ZONA_HORARIA_ECUADOR } from '../../core/utils/fecha-ecuador';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
@@ -28,24 +29,33 @@ export class PrediccionesComponent implements OnInit {
   // Filtros locales
   searchQuery = signal('');
   soloConCompra = signal(false); // Filtro local para ver solo lo que necesita comprarse
-  categoriaSeleccionada = signal<string>('');
+  categoriaSeleccionada = signal<number | null>(null);
+  categoriasCatalogo = signal<CategoriaPrediccion[]>([]);
+  errorCategorias = signal(false);
   stockFiltro = signal<string>('todos'); // 'todos', 'sin_stock', 'stock_bajo', 'stock_suficiente'
 
   constructor() {
     // Recargar automáticamente cuando cambia el horizonte
-    effect(() => {
-      this.loadData();
+    effect(onCleanup => {
+      const consulta = this.loadData();
+      onCleanup(() => consulta.unsubscribe());
     });
   }
 
-  ngOnInit(): void {}
+  ngOnInit(): void {
+    this.svc.getCategorias().subscribe({
+      next: categorias => this.categoriasCatalogo.set(categorias || []),
+      error: () => this.errorCategorias.set(true)
+    });
+  }
 
-  loadData(): void {
+  loadData() {
     this.loading.set(true);
     this.error.set('');
     this.advertencia.set('');
+    this.predicciones.set([]);
     
-    this.svc.getPredicciones(this.horizonte()).subscribe({
+    return this.svc.getPredicciones(this.horizonte()).subscribe({
       next: (res) => {
         this.diasConDatos.set(res.dias_con_datos);
         if (res.advertencia) {
@@ -63,15 +73,15 @@ export class PrediccionesComponent implements OnInit {
     });
   }
 
-  // Extraer categorías únicas de las predicciones para el select
+  // Incluir todo el catálogo y conservar las categorías disponibles en las predicciones.
   categorias = computed(() => {
-    const unique = new Set<string>();
+    const unique = new Map(this.categoriasCatalogo().map(c => [c.id_categoria, c]));
     this.predicciones().forEach(p => {
-      if (p.nombre_categoria) {
-        unique.add(p.nombre_categoria);
+      if (p.nombre_categoria && !unique.has(p.id_categoria)) {
+        unique.set(p.id_categoria, { id_categoria: p.id_categoria, nombre: p.nombre_categoria });
       }
     });
-    return Array.from(unique).sort();
+    return Array.from(unique.values()).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   });
 
   // Filtrado reactivo de predicciones
@@ -83,9 +93,9 @@ export class PrediccionesComponent implements OnInit {
       list = list.filter(p => p.nombre.toLowerCase().includes(q));
     }
     
-    const cat = this.categoriaSeleccionada();
-    if (cat) {
-      list = list.filter(p => p.nombre_categoria === cat);
+    const categoria = this.categoriaSeleccionada();
+    if (categoria !== null) {
+      list = list.filter(p => p.id_categoria === categoria);
     }
     
     const stock = this.stockFiltro();
@@ -106,7 +116,7 @@ export class PrediccionesComponent implements OnInit {
 
   // Lista de compras filtrada (solo productos que requieren abastecimiento)
   listaCompras = computed(() => {
-    return this.predicciones().filter(p => p.cantidad_a_comprar > 0);
+    return this.filtered().filter(p => p.cantidad_a_comprar > 0);
   });
 
   getHorizonteLabel(): string {
@@ -131,7 +141,7 @@ export class PrediccionesComponent implements OnInit {
       format: 'a4'
     });
 
-    const fecha = new Date().toLocaleDateString('es-EC');
+    const fecha = new Date().toLocaleDateString('es-EC', { timeZone: ZONA_HORARIA_ECUADOR });
     const horizonteText = this.getHorizonteLabel().toUpperCase();
 
     // Título y Cabecera del PDF
@@ -175,7 +185,7 @@ export class PrediccionesComponent implements OnInit {
     doc.text(`* Total de artículos sugeridos para abastecimiento: ${items.length}`, 14, finalY + 10);
     doc.text('Generado automáticamente por el motor de predicciones analíticas ARIMA.', 14, finalY + 15);
 
-    doc.save(`Lista_Compras_${this.horizonte()}_${new Date().toISOString().slice(0, 10)}.pdf`);
+    doc.save(`Lista_Compras_${this.horizonte()}_${fechaEcuador()}.pdf`);
   }
 
   imprimir(): void {

@@ -460,6 +460,9 @@
               <div class="product-info">
                 <span class="product-name">{{ p.nombre }}</span>
                 <span class="product-meta">
+                  @if (idsEnCuaderno().has(p.id_producto)) {
+                    <span class="cat-badge producto-agregado">En factura</span>
+                  }
                   <span class="cat-badge">{{ p.nombre_categoria }}</span>
                   <span class="iva-badge" [class.iva-0]="p.tasa_iva === 0" [class.iva-15]="p.tasa_iva > 0">
                     IVA {{ p.tasa_iva }}%
@@ -648,6 +651,43 @@
   }
 
 </div><!-- /page -->
+
+<dialog #dialogoCantidad class="modal-card editor-cantidad" aria-labelledby="editor-cantidad-titulo"
+        (close)="limpiarEditorCantidad()">
+  <div class="modal-header">
+    <div>
+      <h2 id="editor-cantidad-titulo">Producto ya registrado en la factura</h2>
+      <p class="nombre-producto-editor">{{ productoDuplicado()?.producto?.nombre }}</p>
+    </div>
+  </div>
+  <div class="arqueo-system">
+    <span class="arqueo-label">Cantidad actual</span>
+    <strong class="arqueo-total">{{ productoDuplicado()?.cantidad }}</strong>
+  </div>
+  <div class="arqueo-field">
+    <label for="cantidad-editar-producto">Nueva cantidad</label>
+    <div class="qty-control editor-qty-control">
+      <button type="button" class="qty-btn" aria-label="Disminuir cantidad"
+              (click)="ajustarCantidadEditada(-1)" [disabled]="cantidadEditada() === 0">−</button>
+      <input id="cantidad-editar-producto" type="number" class="qty-input" min="0" step="1" autofocus
+             [max]="productoDuplicado()?.producto?.stock_actual ?? 0" [value]="cantidadEditada() ?? ''"
+             (input)="cantidadEditada.set($any($event.target).value === '' ? null : $any($event.target).valueAsNumber)"
+             (keydown.enter)="guardarCantidadEditada()">
+      <button type="button" class="qty-btn" aria-label="Aumentar cantidad" (click)="ajustarCantidadEditada(1)"
+              [disabled]="cantidadEditada() === productoDuplicado()?.producto?.stock_actual">+</button>
+    </div>
+    <span class="stock-warn">Stock disponible: {{ productoDuplicado()?.producto?.stock_actual }}</span>
+    @if (!cantidadEdicionValida()) {
+      <p class="modal-error">Ingresa una cantidad entera entre 0 y el stock disponible.</p>
+    }
+  </div>
+  <div class="modal-actions">
+    <button type="button" class="btn-ghost" (click)="cerrarEditorCantidad()">Cancelar</button>
+    <button type="button" class="btn-confirm" [disabled]="!cantidadEdicionValida()" (click)="guardarCantidadEditada()">
+      {{ cantidadEditada() === 0 ? 'Quitar producto' : 'Guardar cantidad' }}
+    </button>
+  </div>
+</dialog>
 
 <app-scanner 
   [visible]="scannerVisible()" 

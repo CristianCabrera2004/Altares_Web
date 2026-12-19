@@ -40,9 +40,17 @@ func ReportesVentasHandler(db *sql.DB) http.HandlerFunc {
 		categoria := q.Get("categoria")
 		metodoPago := q.Get("metodo_pago") // "efectivo", "transferencia", o vacío (todos)
 
-		if startDate == "" || endDate == "" {
-			endDate = time.Now().Format("2006-01-02")
-			startDate = time.Now().AddDate(0, -1, 0).Format("2006-01-02")
+		if startDate == "" && endDate == "" {
+			hoy := time.Now().In(zonaEcuador)
+			endDate = hoy.Format(time.DateOnly)
+			startDate = hoy.AddDate(0, -1, 0).Format(time.DateOnly)
+		}
+		inicio, errInicio := time.Parse(time.DateOnly, startDate)
+		fin, errFin := time.Parse(time.DateOnly, endDate)
+		if errInicio != nil || errFin != nil || inicio.Year() < 1 || fin.Year() < 1 || inicio.After(fin) {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"error": "Selecciona un rango de fechas válido."})
+			return
 		}
 
 		idTienda := GetTiendaIDFromCtxOrDb(db, r)
@@ -61,9 +69,10 @@ func ReportesVentasHandler(db *sql.DB) http.HandlerFunc {
 			JOIN operaciones.ventas v ON d.id_venta = v.id_venta
 			JOIN inventario.productos p ON d.id_producto = p.id_producto
 			JOIN inventario.categorias c ON p.id_categoria = c.id_categoria
-			WHERE DATE(v.fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil') >= $1 AND DATE(v.fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil') <= $2
+			WHERE v.fecha_venta >= ($1::date::timestamp AT TIME ZONE 'America/Guayaquil' AT TIME ZONE 'UTC')
+			AND v.fecha_venta < (($2::date + 1)::timestamp AT TIME ZONE 'America/Guayaquil' AT TIME ZONE 'UTC')
 			AND v.id_tienda = $3
-			AND v.estado = 'completada'
+			AND v.estado IN ('completada', 'cerrada')
 		`
 
 		if categoria != "" && categoria != "Todas" {
@@ -131,15 +140,15 @@ func ReporteGraficaHandler(db *sql.DB) http.HandlerFunc {
 
 		switch periodo {
 		case "7":
-			whereClause = "AND fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil' >= CURRENT_DATE - INTERVAL '6 days'"
+			whereClause = "AND fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil' >= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date - INTERVAL '6 days'"
 			selectClause = "TO_CHAR(fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil', 'YYYY-MM-DD') as fecha"
 			groupClause = "TO_CHAR(fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil', 'YYYY-MM-DD')"
 		case "30":
-			whereClause = "AND fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil' >= CURRENT_DATE - INTERVAL '11 months'"
+			whereClause = "AND fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil' >= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date - INTERVAL '11 months'"
 			selectClause = "TO_CHAR(fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil', 'YYYY-MM') as fecha"
 			groupClause = "TO_CHAR(fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil', 'YYYY-MM')"
 		case "365":
-			whereClause = "AND fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil' >= CURRENT_DATE - INTERVAL '4 years'"
+			whereClause = "AND fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil' >= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date - INTERVAL '4 years'"
 			selectClause = "TO_CHAR(fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil', 'YYYY') as fecha"
 			groupClause = "TO_CHAR(fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil', 'YYYY')"
 		case "0":
@@ -147,7 +156,7 @@ func ReporteGraficaHandler(db *sql.DB) http.HandlerFunc {
 			selectClause = "TO_CHAR(fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil', 'YYYY') as fecha"
 			groupClause = "TO_CHAR(fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil', 'YYYY')"
 		default:
-			whereClause = "AND fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil' >= CURRENT_DATE - INTERVAL '14 days'"
+			whereClause = "AND fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil' >= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Guayaquil')::date - INTERVAL '14 days'"
 			selectClause = "TO_CHAR(fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil', 'YYYY-MM-DD') as fecha"
 			groupClause = "TO_CHAR(fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil', 'YYYY-MM-DD')"
 		}
@@ -170,7 +179,7 @@ func ReporteGraficaHandler(db *sql.DB) http.HandlerFunc {
 					SUM(CASE WHEN metodo_pago = 'transferencia' THEN total ELSE 0 END) as ventas_transferencia
 				FROM operaciones.ventas
 				LEFT JOIN operaciones.facturas f ON operaciones.ventas.id_venta = f.id_venta
-				WHERE estado = 'completada' AND id_tienda = $1
+				WHERE estado IN ('completada', 'cerrada') AND id_tienda = $1
 				  AND (f.id_factura IS NULL OR (f.cliente_identificacion = '9999999999999' AND f.cliente_nombre = 'Consumidor Final'))
 				  %s
 				GROUP BY %s
@@ -237,7 +246,13 @@ func FacturaDiariaConsumidorFinalHandler(db *sql.DB) http.HandlerFunc {
 		fechaStr := q.Get("fecha") // Formato YYYY-MM-DD
 		metodoPagoStr := q.Get("metodo_pago")
 		if fechaStr == "" {
-			fechaStr = time.Now().Format("2006-01-02")
+			fechaStr = time.Now().In(zonaEcuador).Format(time.DateOnly)
+		}
+		fecha, errFecha := time.Parse(time.DateOnly, fechaStr)
+		if errFecha != nil || fecha.Year() < 1 {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"error": "Selecciona una fecha válida."})
+			return
 		}
 
 		idTienda := GetTiendaIDFromCtxOrDb(db, r)
@@ -259,7 +274,7 @@ func FacturaDiariaConsumidorFinalHandler(db *sql.DB) http.HandlerFunc {
 				WHERE v.id_tienda = $1 
 				  AND DATE(v.fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil') = $2
 				  AND ($3::text = '' OR v.metodo_pago = $3::text)
-				  AND v.estado = 'completada'
+				  AND v.estado IN ('completada', 'cerrada')
 				  AND (f.id_factura IS NULL OR (f.cliente_identificacion = '9999999999999' AND f.cliente_nombre = 'Consumidor Final'))
 				GROUP BY p.id_producto, p.nombre, d.precio_unitario, COALESCE(d.iva_aplicado, 0)
 			),
@@ -312,11 +327,7 @@ func FacturaDiariaConsumidorFinalHandler(db *sql.DB) http.HandlerFunc {
 		f.NombreTipoFactura = "Factura Global Diaria"
 		f.ClienteIdentificacion = "9999999999999"
 		f.ClienteNombre = "Consumidor Final"
-		loc, _ := time.LoadLocation("America/Guayaquil")
-		if loc == nil {
-			loc = time.FixedZone("ECT", -5*3600)
-		}
-		f.FechaEmision = time.Now().In(loc).Format("2006-01-02 15:04:05")
+		f.FechaEmision = time.Now().In(zonaEcuador).Format("2006-01-02 15:04:05")
 		
 		var subtotal, totalIva, total int
 		for _, item := range items {
@@ -351,7 +362,7 @@ func FacturaDiariaConsumidorFinalHandler(db *sql.DB) http.HandlerFunc {
 				WHERE v.id_tienda = $1 
 				  AND DATE(v.fecha_venta AT TIME ZONE 'UTC' AT TIME ZONE 'America/Guayaquil') = $2
 				  AND ($3::text = '' OR v.metodo_pago = $3::text)
-				  AND v.estado = 'completada'
+				  AND v.estado IN ('completada', 'cerrada')
 				  AND (f.id_factura IS NULL OR (f.cliente_identificacion = '9999999999999' AND f.cliente_nombre = 'Consumidor Final'))
 				GROUP BY v.metodo_pago
 			),
