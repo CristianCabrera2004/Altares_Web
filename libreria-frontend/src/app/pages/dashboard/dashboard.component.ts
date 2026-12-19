@@ -8,6 +8,7 @@ import { PredictionService, Prediccion, PredictionResponse } from '../../core/se
 import { InvoiceService, InvoiceSummary } from '../../core/services/invoice.service';
 import { DashboardService } from '../../core/services/dashboard.service';
 import { CajaService } from '../../core/services/caja.service';
+import { fechaEcuador, ZONA_HORARIA_ECUADOR } from '../../core/utils/fecha-ecuador';
 import { Chart, registerables } from 'chart.js';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -69,7 +70,7 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly modalInvoiceVisible = signal(false);
   readonly invoiceData = signal<InvoiceSummary | null>(null);
   readonly procesandoCierre = signal(false);
-  readonly fechaCierre = signal<string>(new Date().toISOString().split('T')[0]);
+  readonly fechaCierre = signal<string>(fechaEcuador());
   readonly errorInvoice = signal('');
 
   @ViewChild('salesChart') salesChartRef!: ElementRef;
@@ -153,7 +154,7 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
     this.clockInterval = setInterval(() => this.actualizarHora(), 60000);
 
     const opciones: Intl.DateTimeFormatOptions = { 
-      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' 
+      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: ZONA_HORARIA_ECUADOR
     };
     this.fechaActual.set(new Date().toLocaleDateString('es-ES', opciones));
 
@@ -219,7 +220,7 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   private actualizarHora(): void {
     const ahora = new Date();
-    this.horaActual.set(ahora.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }));
+    this.horaActual.set(ahora.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', timeZone: ZONA_HORARIA_ECUADOR }));
   }
 
   ngAfterViewInit(): void {
@@ -269,7 +270,7 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
         this.graficaRawData.set(data);
 
         // Calcular ventas de hoy
-        const hoyStr = new Date().toISOString().split('T')[0];
+        const hoyStr = fechaEcuador();
         const hoyVentas = data.find(d => d.fecha === hoyStr);
         this.ventasHoy.set(hoyVentas ? hoyVentas.total : 0);
         this.ventasEfectivoHoy.set(hoyVentas ? hoyVentas.total_efectivo : 0);
@@ -462,7 +463,7 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
     const arr = this.predicciones();
     if (arr.length === 0) return;
 
-    const hoy = new Date().toISOString().split('T')[0];
+    const hoy = fechaEcuador();
     const horizonte = this.horizonteProyeccion();
     // Encabezado con datos de la librería (CA#30 estilo)
     let csv = '"LIBRERÍA LOS ALTARES"\n';
@@ -500,7 +501,7 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
       format: 'a4'
     });
 
-    const fechaHoy = new Date().toLocaleString('es-EC');
+    const fechaHoy = new Date().toLocaleString('es-EC', { timeZone: ZONA_HORARIA_ECUADOR });
     const horizonte = this.horizonteProyeccion();
 
     // Encabezado
@@ -542,7 +543,7 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
       }
     });
 
-    doc.save(`sugerencia_compras_${new Date().toISOString().split('T')[0]}.pdf`);
+    doc.save(`sugerencia_compras_${fechaEcuador()}.pdf`);
   }
 
   cerrarModalInvoice(): void {

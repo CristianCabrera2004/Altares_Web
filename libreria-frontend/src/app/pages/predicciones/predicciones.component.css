@@ -477,6 +477,8 @@
   border-color: #4F8EF7;
 }
 
+.categorias-aviso { font-size: 0.75rem; color: var(--text-muted); margin: 4px 6px; }
+
 .category-badge {
   background: rgba(79, 142, 247, 0.1);
   color: #4F8EF7;

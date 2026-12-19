@@ -16,12 +16,14 @@
 
   <div class="filters-card">
     <div class="filter-group">
-      <label>Fecha Inicio</label>
-      <input type="date" class="input-field" [ngModel]="startDate()" (ngModelChange)="startDate.set($event); generarReporte()">
+      <label for="fechaInicio">Fecha Inicio</label>
+      <input id="fechaInicio" type="date" class="input-field" [attr.value]="startDate()"
+             (input)="cambiarFecha('inicio', $any($event.target).value)" (keydown.enter)="consultarTabActual()">
     </div>
     <div class="filter-group">
-      <label>Fecha Fin</label>
-      <input type="date" class="input-field" [ngModel]="endDate()" (ngModelChange)="endDate.set($event); generarReporte()">
+      <label for="fechaFin">Fecha Fin</label>
+      <input id="fechaFin" type="date" class="input-field" [attr.value]="endDate()"
+             (input)="cambiarFecha('fin', $any($event.target).value)" (keydown.enter)="consultarTabActual()">
     </div>
     <div class="filter-group">
       <label>Categoría</label>
@@ -144,7 +146,8 @@
       <div style="display: flex; align-items: center; gap: 10px;">
         <label for="fechaFiltro" style="font-weight: 500; font-size: 14px; color: #555;">Filtrar por Día:</label>
         <input type="date" id="fechaFiltro" class="form-control" style="width: auto;"
-               [ngModel]="fechaFiltroFacturas()" (ngModelChange)="fechaFiltroFacturas.set($event); cargarFacturas(); cargarTotales()" />
+               [attr.value]="fechaFiltroFacturas()" (input)="cambiarFecha('facturas', $any($event.target).value)"
+               (keydown.enter)="consultarTabActual()" />
                
         <label for="metodoFiltro" style="font-weight: 500; font-size: 14px; color: #555; margin-left: 10px;">Método de Pago:</label>
         <select id="metodoFiltro" class="form-control" style="width: auto;" [ngModel]="metodoPagoFiltro()" (ngModelChange)="metodoPagoFiltro.set($event)">
@@ -154,7 +157,7 @@
         </select>
       </div>
 
-      <button class="btn btn-primary" (click)="descargarFacturaGlobal()" [disabled]="loadingGlobalPdf()">
+      <button class="btn btn-primary" (click)="descargarFacturaGlobal()" [disabled]="loadingGlobalPdf() || loading() || !fechaFacturaValida()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" style="margin-right: 6px;">
           <polyline points="6 9 6 2 18 2 18 9"></polyline>
           <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
@@ -237,7 +240,8 @@
     <div style="margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">
       <label for="fechaFiltroCompras" style="font-weight: 500; font-size: 14px; color: #555;">Filtrar por Día:</label>
       <input type="date" id="fechaFiltroCompras" class="form-control" style="width: auto;"
-             [ngModel]="fechaFiltroCompras()" (ngModelChange)="fechaFiltroCompras.set($event); cargarCompras()" />
+             [attr.value]="fechaFiltroCompras()" (input)="cambiarFecha('compras', $any($event.target).value)"
+             (keydown.enter)="consultarTabActual()" />
     </div>
 
     @if (errorMsg()) {

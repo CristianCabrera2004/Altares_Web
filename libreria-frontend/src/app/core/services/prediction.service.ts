@@ -15,6 +15,11 @@ export interface Prediccion {
   cantidad_a_comprar: number;
 }
 
+export interface CategoriaPrediccion {
+  id_categoria: number;
+  nombre: string;
+}
+
 /** HU-03 CA#14 — Respuesta envuelta del motor analítico */
 export interface PredictionResponse {
   advertencia?: string;   // Presente cuando el histórico < 14 días
@@ -32,6 +37,10 @@ export class PredictionService {
   getPredicciones(horizonte: string | number = 'mensual'): Observable<PredictionResponse> {
     const param = typeof horizonte === 'number' ? `dias=${horizonte}` : `horizonte=${horizonte}`;
     return this.http.get<PredictionResponse>(`${this.apiUrl}?${param}`);
+  }
+
+  getCategorias(): Observable<CategoriaPrediccion[]> {
+    return this.http.get<CategoriaPrediccion[]>(`${environment.apiUrl}/categorias`);
   }
 
   getListaCompras(horizonte: string = 'mensual'): Observable<PredictionResponse> {

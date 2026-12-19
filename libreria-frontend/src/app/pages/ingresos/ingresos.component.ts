@@ -4,6 +4,7 @@ import { environment } from '../../../environments/environment';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ScannerComponent } from '../../shared/components/scanner/scanner.component';
+import { fechaEcuador } from '../../core/utils/fecha-ecuador';
 
 interface Producto {
   id_producto: number;
@@ -112,7 +113,7 @@ export class IngresosComponent implements OnInit {
   readonly observacion = signal('');
   proveedorId = 0;
   numeroFactura = '';
-  fechaCompra = this.fechaHoy.toISOString().split('T')[0]; // Por defecto hoy
+  fechaCompra = fechaEcuador(this.fechaHoy); // Por defecto hoy en Ecuador
   
   // Creación rápida de proveedor
   mostrarNuevoProveedor = false;

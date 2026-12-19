@@ -51,11 +51,7 @@ func InvoiceHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 
-		loc, err := time.LoadLocation("America/Guayaquil")
-		if err != nil {
-			loc = time.FixedZone("ECT", -5*3600) // Fallback manual
-		}
-		hoy := time.Now().In(loc).Format("2006-01-02")
+		hoy := time.Now().In(zonaEcuador).Format(time.DateOnly)
 		if paramFecha := r.URL.Query().Get("fecha"); paramFecha != "" {
 			hoy = paramFecha
 		}
@@ -341,7 +337,7 @@ func ReenviarFacturaHandler(db *sql.DB) http.HandlerFunc {
 					Este es un correo automático. Por favor no responda directamente a este mensaje.
 				</p>
 			</div>
-		`, nombre, input.IdFactura, fechaEmision.Format("2006-01-02 15:04:05"), nombre, identificacion)
+		`, nombre, input.IdFactura, fechaEmision.In(zonaEcuador).Format("2006-01-02 15:04:05"), nombre, identificacion)
 
 		go func() {
 			sendErr := utils.SendEmail(email, subject, bodyHTML, input.PdfBase64, archivoPdfName)
@@ -613,7 +609,7 @@ func createFactura(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 						Este es un correo automático. Por favor no responda directamente a este mensaje.
 					</p>
 				</div>
-			`, nombre, idFactura, fechaEmision.Format("2006-01-02 15:04:05"), nombre, identificacion)
+			`, nombre, idFactura, fechaEmision.In(zonaEcuador).Format("2006-01-02 15:04:05"), nombre, identificacion)
 
 			sendErr := utils.SendEmail(email, subject, bodyHTML, input.PdfBase64, archivoPdfName)
 			if sendErr != nil {
@@ -636,7 +632,7 @@ func createFactura(db *sql.DB, w http.ResponseWriter, r *http.Request) {
 			"cliente_identificacion": identificacion,
 			"cliente_nombre":         nombre,
 			"archivo_pdf":            archivoPdfName,
-			"fecha_emision":          fechaEmision.Format("2006-01-02 15:04:05"),
+			"fecha_emision":          fechaEmision.In(zonaEcuador).Format("2006-01-02 15:04:05"),
 		},
 	})
 }
